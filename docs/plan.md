@@ -86,10 +86,18 @@ v „My assets“ 2 stránky.
 - [x] Dependabot.
 - [x] README se screenshoty, diagramem a FAQ.
 
+## Krok 8: recenze a kolekce ✅
+
+- [x] Fixtura 37 recenzí: `POST /api/assets/:assetId/reviews` při každém `seed`, 409 = už existuje.
+- [x] Fixtura 9 kolekcí: `POST /api/collections`, stejné jméno u vlastníka se přeskočí. Zatím prázdné.
+- [x] `wipe`: SQL smaže recenze a kolekce demo uživatelů (`collection_asset` jde s nimi, ON DELETE CASCADE).
+- [x] `status`: recenze demo assetů a kolekce demo uživatelů.
+
 ## Později
 
 Až to bude umět backend `assetStore`:
 
-- [ ] tagy;
-- [ ] preview obrázky;
-- [ ] recenze a hodnocení.
+- [x] tagy;
+- [x] preview obrázky;
+- [x] recenze a hodnocení;
+- [ ] assety v kolekcích.

@@ -1,4 +1,4 @@
-//! seed: demo users, assets with real files and reports, through the public API. What the API cannot do goes to
+//! seed: demo users, assets with real files, reports, reviews and collections, through the public API. What the API cannot do goes to
 //! the SQL file (sql.rs).
 
 use std::collections::HashMap;
@@ -7,7 +7,9 @@ use anyhow::{Context, Result};
 
 use crate::config::Config;
 use crate::fixtures::assets::ASSETS;
+use crate::fixtures::collections::COLLECTIONS;
 use crate::fixtures::reports::REPORTS;
+use crate::fixtures::reviews::REVIEWS;
 use crate::fixtures::users::Kind;
 use crate::sql::{SqlFile, quote, uuid};
 use crate::summary::Summary;
@@ -186,6 +188,90 @@ pub async fn run(config: &Config, dry_run: bool, sql: &mut SqlFile) -> Result<Su
         }
     }
     summary.count("🚩", "Nové reporty", reports);
+
+    // Reviews: unlike reports, sent on every run, so assets that existed already get them too. community keeps one
+    // review per user and asset: a review sent again answers 409 and counts as existing.
+    let mut new_reviews = 0;
+    // dry run: who has reviewed an existing asset already, asked once per asset.
+    let mut reviewers: HashMap<String, Vec<String>> = HashMap::new();
+    for review in REVIEWS {
+        let author = accounts
+            .iter()
+            .find(|account| account.user.username == review.author)
+            .context("review author")?;
+        let asset_id = asset_ids.get(&(review.asset_owner, review.asset_name));
+        let what = format!(
+            "{} → {} / {} ({}★)",
+            review.author, review.asset_owner, review.asset_name, review.rating
+        );
+        if dry_run {
+            // New unless both the author and the asset exist and the author has reviewed it.
+            let exists = match (asset_id, &author.account) {
+                (Some(id), Some(user)) => {
+                    if !reviewers.contains_key(id) {
+                        let found = author.session.reviewers_of(id).await?;
+                        reviewers.insert(id.clone(), found);
+                    }
+                    reviewers[id].contains(&user.id)
+                }
+                _ => false,
+            };
+            if !exists {
+                println!("would review {what}");
+                new_reviews += 1;
+            }
+            continue;
+        }
+        let asset_id = asset_id.context("reviewed asset")?;
+        if author
+            .session
+            .review(asset_id, review.rating, review.comment)
+            .await?
+        {
+            println!("reviewed {what}");
+            new_reviews += 1;
+        }
+    }
+    summary.count("⭐", "Nové recenze", new_reviews);
+
+    // Collections: one the owner has already (same name) is skipped. They stay empty: community has no endpoint for
+    // adding assets to a collection yet, and collection_asset is deliberately not written through SQL.
+    let mut new_collections = 0;
+    for account in &accounts {
+        let wanted: Vec<_> = COLLECTIONS
+            .iter()
+            .filter(|collection| collection.owner == account.user.username)
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        let existing = match &account.account {
+            Some(_) => account.session.collections().await?,
+            None => Vec::new(),
+        };
+        for collection in wanted {
+            if existing.iter().any(|item| item.name == collection.name) {
+                continue;
+            }
+            if dry_run {
+                println!(
+                    "would create collection {} / {}",
+                    collection.owner, collection.name
+                );
+            } else {
+                account
+                    .session
+                    .create_collection(collection.name, collection.description)
+                    .await?;
+                println!(
+                    "created collection {} / {}",
+                    collection.owner, collection.name
+                );
+            }
+            new_collections += 1;
+        }
+    }
+    summary.count("📚", "Nové kolekce", new_collections);
     let ids = asset_ids
         .iter()
         .map(|((owner, name), id)| ((owner.to_string(), name.to_string()), id.clone()))

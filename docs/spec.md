@@ -11,7 +11,8 @@ vyrábí ručně. Chceme jedním příkazem dostat **realistický, vždy stejný
 - assety se skutečnými soubory;
 - reporty;
 - tagy;
-- později recenze.
+- recenze;
+- kolekce.
 
 A stejně jednoduše ho zase odstranit.
 
@@ -27,21 +28,25 @@ A stejně jednoduše ho zase odstranit.
 
 ## Hlavní pravidla
 
-1. **Přes veřejné API, kde to jde.** Registrace, přihlášení, nahrání assetu, report a jeho zamítnutí jdou přes
+1. **Přes veřejné API, kde to jde.** Registrace, přihlášení, nahrání assetu, report, recenze a kolekce jdou přes
    stejné endpointy jako z webu. Data tak projdou validací a audit logem. Když se API v `assetStore` změní,
    nástroj to hned ukáže (`status` a `seed` selžou se srozumitelnou chybou).
 2. **SQL jen na to, co API neumí:**
    - role `ADMIN`;
    - stav `SUSPENDED`;
    - zpětné `created_at`;
-   - `download_count`.
+   - `download_count`;
+   - zamítnutí reportu;
+   - mazání účtů a toho, co demo uživatelé nechali v community (reporty, recenze, kolekce).
 
    Nástroj tyto dotazy jen **vypíše jako SQL soubor** (`seed --sql-out demo.sql`). Workflow ho pak pošle přes SSM
    do kontejneru `db` (`docker compose exec -T db psql`). Nástroj sám k databázi nikdy nepřistupuje.
 3. **Deterministický obsah.** Fixtury psané ručně v `src/fixtures/`, ne náhodný text. Dva běhy dají stejný výsledek.
 4. **Idempotence.** Opakovaný `seed` nic nezdvojí:
    - existujícího uživatele jen přihlásí;
-   - asset se stejným jménem u stejného vlastníka přeskočí.
+   - asset se stejným jménem u stejného vlastníka přeskočí;
+   - recenzi pošle znovu, community ji odmítne s 409 (jedna recenze na uživatele a asset);
+   - kolekci se stejným jménem u stejného vlastníka přeskočí.
 5. **Demo data jdou poznat a smazat.**
    - Všichni demo uživatelé mají e-mail `@demo.assetstore.test`.
    - Demo asset = asset demo uživatele.
@@ -54,10 +59,10 @@ A stejně jednoduše ho zase odstranit.
 
 | Příkaz | Co udělá |
 |---|---|
-| `status` | Zkontroluje health služeb a vypíše demo uživatele a počet jejich assetů. |
+| `status` | Zkontroluje health služeb a vypíše demo uživatele, počet jejich assetů, recenze demo assetů a kolekce demo uživatelů. |
 | `check` | Jako `status` + ukázkové assety musí odpovědět (detail a náhled přes Range, takže se nic nestahuje). Jinak skončí chybou. Běží každé ráno (cron) a po každém `seed`. |
 | `seed` | Vytvoří nebo doplní demo data. |
-| `wipe` | Smaže demo assety přes API (catalog smaže i soubory v S3). Vypíše SQL na smazání demo účtů a jejich reportů. |
+| `wipe` | Smaže demo assety přes API (catalog smaže i soubory v S3, community jejich recenze a odkazy v kolekcích). Vypíše SQL na smazání reportů, recenzí a kolekcí demo uživatelů (i těch, které někdo vytvořil ručně na prezentaci) a pak demo účtů. |
 
 Přepínače:
 
@@ -109,11 +114,25 @@ Přepínače:
 - Od běžných uživatelů, s důvody podle AM (`inappropriateContent`, `copyright`, `spam`, `brokenFile`, `other`).
 - Část zůstane `open`, část je zamítnutá jménem `demo_admin` (SQL: `status = 'rejected'`, `decided_by`, `decided_at`).
 
+### Recenze (37)
+
+- Od demo uživatelů (autorů i běžných), nikdy na vlastní asset a nikdy od `demo_suspended`. Nejvýš jedna od
+  stejného autora na stejný asset.
+- Hodnocení 1–5 hvězd, většinou 4–5, pár slabších. Část bez komentáře.
+- Ukázkové assety (3D, zvuk, obrázek, mapa) mají po 4–5 recenzích, aby jejich stránka nevypadala prázdně.
+- `POST /api/assets/:assetId/reviews` při každém `seed`: 409 = recenze už je, takže je dostanou i dřív nahrané assety.
+
+### Kolekce (9)
+
+- 2–3 kolekce u 4 demo uživatelů, s názvem a popisem (`POST /api/collections`).
+- **Zatím prázdné:** community ještě nemá endpoint na přidání assetu do kolekce a `collection_asset` se přes SQL
+  nevyplňuje. Až ho backend přidá, fixtura dostane seznam assetů.
+
 ### Později
 
 Až to bude umět backend; každá oblast = nový modul + fixtura:
 
-- recenze a hodnocení.
+- assety v kolekcích.
 
 ## Spouštění na serveru
 

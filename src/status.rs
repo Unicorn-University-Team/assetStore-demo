@@ -1,4 +1,5 @@
-//! status: who of the demo users exists and how many assets they own.
+//! status: who of the demo users exists, how many assets they own, the reviews of those assets and the collections
+//! of the demo users.
 //! check: the same, plus every showcase asset must answer on the site (detail and preview), else the run fails.
 
 use std::collections::HashMap;
@@ -55,6 +56,9 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
     let accounts = log_in_all(config, false, true).await?;
     let mut ids = HashMap::new();
     let mut assets = 0;
+    // Reviews of demo assets by anybody: the catalog's asset list carries the count, so this costs no extra request.
+    let mut reviews = 0;
+    let mut collections = 0;
     // Demo assets whose tags differ from the fixtures (seeded before tags, or changed on the site).
     let mut untagged = 0;
     // Demo assets without a preview image (uploaded before the catalog required one).
@@ -64,6 +68,8 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
             Some(owner) => {
                 let owned = account.session.assets_of(&owner.id).await?;
                 assets += owned.len();
+                reviews += owned.iter().map(|asset| asset.review_count).sum::<u64>() as usize;
+                collections += account.session.collections().await?.len();
                 for asset in &owned {
                     let fixture = ASSETS.iter().find(|fixture| {
                         fixture.owner == account.user.username && fixture.name == asset.name
@@ -107,6 +113,8 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
         .count();
     summary.count("👤", "Demo uživatelé", existing);
     summary.count("📦", "Demo assety", assets);
+    summary.count("⭐", "Recenze demo assetů", reviews);
+    summary.count("📚", "Kolekce demo uživatelů", collections);
     if existing == 0 {
         summary
             .notes

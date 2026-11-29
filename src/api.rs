@@ -36,6 +36,9 @@ pub struct Asset {
     /// null for an asset uploaded before the catalog required a preview image.
     #[serde(default)]
     pub preview_url: Option<String>,
+    /// Reviews of the asset by anybody (community, through the catalog); 0 when community does not answer.
+    #[serde(default)]
+    pub review_count: u64,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +57,30 @@ struct AssetList {
 #[derive(Deserialize)]
 pub struct Report {
     pub id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Review {
+    author_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewList {
+    item_list: Vec<Review>,
+    page_info: PageInfo,
+}
+
+#[derive(Deserialize)]
+pub struct Collection {
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionList {
+    item_list: Vec<Collection>,
 }
 
 pub enum Login {
@@ -246,6 +273,76 @@ impl<'a> Session<'a> {
             .send()
             .await?;
         Ok(ok(response, "report").await?.json().await?)
+    }
+
+    /// Reviews the asset (POST /api/assets/:assetId/reviews); false when this user has reviewed it already (409).
+    pub async fn review(&self, asset_id: &str, rating: u8, comment: Option<&str>) -> Result<bool> {
+        let body = json!({ "rating": rating, "comment": comment });
+        let response = self
+            .request(
+                self.client
+                    .post(self.url(&format!("/assets/{asset_id}/reviews")))
+                    .json(&body),
+            )
+            .send()
+            .await?;
+        if response.status() == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        ok(response, "review").await?;
+        Ok(true)
+    }
+
+    /// Who has reviewed the asset (GET /api/assets/:assetId/reviews, every page): the author ids.
+    pub async fn reviewers_of(&self, asset_id: &str) -> Result<Vec<String>> {
+        let mut all = Vec::new();
+        for page in 0.. {
+            let query = [
+                ("pageIndex", page.to_string()),
+                ("pageSize", "100".to_string()),
+            ];
+            let response = self
+                .request(
+                    self.client
+                        .get(self.url(&format!("/assets/{asset_id}/reviews")))
+                        .query(&query),
+                )
+                .send()
+                .await?;
+            let list = ok(response, "reviews").await?.json::<ReviewList>().await?;
+            let done = list.item_list.is_empty()
+                || all.len() + list.item_list.len() >= list.page_info.total as usize;
+            all.extend(list.item_list.into_iter().map(|review| review.author_id));
+            if done {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// The logged-in user's own collections (GET /api/collections, not paged).
+    pub async fn collections(&self) -> Result<Vec<Collection>> {
+        let response = self
+            .request(self.client.get(self.url("/collections")))
+            .send()
+            .await?;
+        Ok(ok(response, "collections")
+            .await?
+            .json::<CollectionList>()
+            .await?
+            .item_list)
+    }
+
+    /// Creates an (empty) collection of the logged-in user (POST /api/collections).
+    pub async fn create_collection(&self, name: &str, description: &str) -> Result<()> {
+        let body = json!({ "name": name, "description": description });
+        let response = self
+            .request(self.client.post(self.url("/collections")).json(&body))
+            .send()
+            .await?;
+        ok(response, &format!("create collection {name}"))
+            .await
+            .map(|_| ())
     }
 
     /// The asset page data answers, its preview image answers, and its file gives the first bytes (a ranged request,

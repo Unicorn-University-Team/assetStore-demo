@@ -29,6 +29,11 @@ a stejně snadno je zase uklidí.**
   | ZIP | skyboxy |
 - 🏷️ **Tagy u assetů** (`pixel-art`, `low-poly`, `sfx`, `skybox`…): `seed` chybějící tagy vytvoří a doplní je i u dřív nahraných assetů (stejně tak chybějící obrázek náhledu). `wipe` tagy nechá, jsou společné pro všechny.
 - 🚩 **10 reportů**: část čeká v adminské frontě, část je zamítnutá.
+- ⭐ **37 recenzí** s hodnocením 1–5 hvězd od demo uživatelů, ukázkové assety jich mají po 4–5. `seed` je posílá
+  při každém běhu, takže je dostanou i dřív nahrané assety; recenzi, která už je, community odmítne (409) a nic se
+  nezdvojí.
+- 📚 **9 kolekcí** u 4 demo uživatelů („Dungeon crawler“, „Retro sound pack“…). Zatím prázdné: backend ještě neumí
+  přidat asset do kolekce.
 - ♻️ **Idempotentní:** opakovaný `seed` nic nezdvojí, `wipe` smaže jen demo data a nic jiného.
 - 🩺 **Každé ráno kontrola**, že web běží a ukázkové assety jdou otevřít. Když ne, přijde e-mail.
 - 🪶 **Na serveru nic neběží:** nástroj mluví jen s veřejným API webu, spouští se z GitHub Actions.
@@ -50,11 +55,11 @@ a stejně snadno je zase uklidí.**
 
 | Příkaz | Co udělá | Mění data |
 |---|---|:---:|
-| 📊 `status` | Kolik je demo účtů a assetů, odkazy na ukázky. | ne |
+| 📊 `status` | Kolik je demo účtů, assetů, recenzí a kolekcí, odkazy na ukázky. | ne |
 | 🩺 `check` | Jako `status` + ověří, že ukázkové assety jdou otevřít (detail i náhled). Při problému běh selže. | ne |
 | 🌱 `seed` | Vytvoří nebo doplní demo data. Na konci je automaticky zkontroluje. | ano |
 | ♻️ `reset` | `wipe` a hned `seed`: čistý demo stav. Chce potvrzení `SMAZAT`. | ano |
-| 🧹 `wipe` | Smaže demo data: assety i soubory v S3, reporty, účty. Chce potvrzení `SMAZAT`. | ano |
+| 🧹 `wipe` | Smaže demo data: assety i soubory v S3, reporty, recenze, kolekce, účty. Chce potvrzení `SMAZAT`. | ano |
 
 - 🧪 **dry_run** jen ukáže, co by se stalo.
 - 🔒 `wipe` a `reset` bez napsaného `SMAZAT` nic nesmažou.
@@ -84,7 +89,7 @@ vypíše Summary po každém `seed`.
 ```mermaid
 flowchart LR
     A["▶️ Run workflow<br/>(GitHub Actions)"] --> B["🦀 assetstore-demo"]
-    B -- "veřejné API<br/>registrace, upload, reporty" --> C["🌐 assetStore<br/>identity · catalog · community"]
+    B -- "veřejné API<br/>registrace, upload, reporty,<br/>recenze, kolekce" --> C["🌐 assetStore<br/>identity · catalog · community"]
     C --> S3[("🪣 S3<br/>soubory assetů")]
     B -- "demo.sql<br/>role, data, mazání účtů" --> D["🔐 AWS SSM"]
     D --> E[("🐘 PostgreSQL<br/>na serveru")]
@@ -97,7 +102,7 @@ flowchart LR
    - zablokování účtu;
    - datum publikace;
    - počet stažení;
-   - mazání účtů.
+   - mazání účtů a toho, co demo uživatelé nechali v community (reporty, recenze, kolekce).
 
    Nástroj ho jen zapíše do souboru, workflow ho pošle přes SSM do kontejneru `db`. K databázi se nástroj nepřipojuje.
 3. **AWS bez klíčů:** GitHub OIDC a role `assetstore-demo-github`. Smí ji použít jen `main` tohoto repa a umí jen
@@ -134,7 +139,7 @@ src/
 ├── files.rs            PNG, WAV, GLB, ZIP, TMX bez závislostí
 ├── sql.rs              SQL soubor pro to, co API neumí
 ├── summary.rs          výstup do terminálu a GitHub Summary
-└── fixtures/           ručně psaní uživatelé, assety, reporty
+└── fixtures/           ručně psaní uživatelé, assety, reporty, recenze, kolekce
 .github/workflows/
 ├── ci.yml              formát, clippy, testy, velikost binárky
 ├── demo-data.yml       🎛️ ovládací panel + denní kontrola
@@ -175,10 +180,13 @@ Jedna malá binárka (~2 MB) bez Node a bez Dockeru. Rychle se spustí v Actions
 
 Do `src/fixtures/`:
 - asset do `assets.rs`;
-- report do `reports.rs`.
+- report do `reports.rs`;
+- recenze do `reviews.rs`;
+- kolekce do `collections.rs`.
 
-Testy hlídají pravidla catalogu: typ, příponu, délku názvu a popisu, velikost. Až backend přidá tagy nebo recenze,
-přibude nový modul.
+Testy hlídají pravidla catalogu a community: typ, příponu, délku názvu a popisu, velikost, hodnocení 1–5, žádná
+recenze vlastního assetu ani dvě od stejného autora. Až backend umí přidat asset do kolekce, přibude seznam assetů
+v `collections.rs`.
 
 </details>
 
