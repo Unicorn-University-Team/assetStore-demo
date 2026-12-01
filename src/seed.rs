@@ -234,9 +234,10 @@ pub async fn run(config: &Config, dry_run: bool, sql: &mut SqlFile) -> Result<Su
     }
     summary.count("⭐", "Nové recenze", new_reviews);
 
-    // Collections: one the owner has already (same name) is skipped. They stay empty: community has no endpoint for
-    // adding assets to a collection yet, and collection_asset is deliberately not written through SQL.
+    // Collections: one the owner has already (same name) is reused. Their assets are sent on every run, like reviews:
+    // an asset that is in the collection already answers 409.
     let mut new_collections = 0;
+    let mut new_links = 0;
     for account in &accounts {
         let wanted: Vec<_> = COLLECTIONS
             .iter()
@@ -250,28 +251,57 @@ pub async fn run(config: &Config, dry_run: bool, sql: &mut SqlFile) -> Result<Su
             None => Vec::new(),
         };
         for collection in wanted {
-            if existing.iter().any(|item| item.name == collection.name) {
+            let what = format!("{} / {}", collection.owner, collection.name);
+            let found = existing.iter().find(|item| item.name == collection.name);
+            if dry_run {
+                let present = match found {
+                    Some(item) => account.session.collection_assets(&item.id).await?,
+                    None => {
+                        println!("would create collection {what}");
+                        new_collections += 1;
+                        Vec::new()
+                    }
+                };
+                for (owner, name) in collection.assets {
+                    let in_it = asset_ids
+                        .get(&(*owner, *name))
+                        .is_some_and(|id| present.contains(id));
+                    if !in_it {
+                        println!("would add {owner} / {name} → {what}");
+                        new_links += 1;
+                    }
+                }
                 continue;
             }
-            if dry_run {
-                println!(
-                    "would create collection {} / {}",
-                    collection.owner, collection.name
-                );
-            } else {
-                account
+            let collection_id = match found {
+                Some(item) => item.id.clone(),
+                None => {
+                    let created = account
+                        .session
+                        .create_collection(collection.name, collection.description)
+                        .await?;
+                    println!("created collection {what}");
+                    new_collections += 1;
+                    created.id
+                }
+            };
+            for (owner, name) in collection.assets {
+                let asset_id = asset_ids
+                    .get(&(*owner, *name))
+                    .with_context(|| format!("asset {owner} / {name} for collection {what}"))?;
+                if account
                     .session
-                    .create_collection(collection.name, collection.description)
-                    .await?;
-                println!(
-                    "created collection {} / {}",
-                    collection.owner, collection.name
-                );
+                    .add_to_collection(&collection_id, asset_id)
+                    .await?
+                {
+                    println!("added {owner} / {name} → {what}");
+                    new_links += 1;
+                }
             }
-            new_collections += 1;
         }
     }
     summary.count("📚", "Nové kolekce", new_collections);
+    summary.count("🧷", "Nové assety v kolekcích", new_links);
     let ids = asset_ids
         .iter()
         .map(|((owner, name), id)| ((owner.to_string(), name.to_string()), id.clone()))

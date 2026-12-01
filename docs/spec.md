@@ -125,14 +125,12 @@ Přepínače:
 ### Kolekce (9)
 
 - 2–3 kolekce u 4 demo uživatelů, s názvem a popisem (`POST /api/collections`).
-- **Zatím prázdné:** community ještě nemá endpoint na přidání assetu do kolekce a `collection_asset` se přes SQL
-  nevyplňuje. Až ho backend přidá, fixtura dostane seznam assetů.
+- V kolekcích je 31 cizích i vlastních demo assetů (`POST /api/collections/:id/assets`, US-11), posílají se při každém
+  `seed`: 409 = asset už v kolekci je. „Reference“ u lowpoly_lena zůstává prázdná, aby web ukázal i prázdnou kolekci.
 
 ### Později
 
-Až to bude umět backend; každá oblast = nový modul + fixtura:
-
-- assety v kolekcích.
+Až to bude umět backend; každá oblast = nový modul + fixtura.
 
 ## Spouštění na serveru
 

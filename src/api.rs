@@ -74,7 +74,20 @@ struct ReviewList {
 
 #[derive(Deserialize)]
 pub struct Collection {
+    pub id: String,
     pub name: String,
+}
+
+#[derive(Deserialize)]
+struct CollectionAsset {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionDetail {
+    asset_list: Vec<CollectionAsset>,
+    page_info: PageInfo,
 }
 
 #[derive(Deserialize)]
@@ -334,15 +347,64 @@ impl<'a> Session<'a> {
     }
 
     /// Creates an (empty) collection of the logged-in user (POST /api/collections).
-    pub async fn create_collection(&self, name: &str, description: &str) -> Result<()> {
+    pub async fn create_collection(&self, name: &str, description: &str) -> Result<Collection> {
         let body = json!({ "name": name, "description": description });
         let response = self
             .request(self.client.post(self.url("/collections")).json(&body))
             .send()
             .await?;
-        ok(response, &format!("create collection {name}"))
-            .await
-            .map(|_| ())
+        Ok(ok(response, &format!("create collection {name}"))
+            .await?
+            .json::<Collection>()
+            .await?)
+    }
+
+    /// The ids of the assets in an own collection (GET /api/collections/:id, every page).
+    pub async fn collection_assets(&self, collection_id: &str) -> Result<Vec<String>> {
+        let mut all = Vec::new();
+        for page in 0.. {
+            let query = [
+                ("pageIndex", page.to_string()),
+                ("pageSize", "100".to_string()),
+            ];
+            let response = self
+                .request(
+                    self.client
+                        .get(self.url(&format!("/collections/{collection_id}")))
+                        .query(&query),
+                )
+                .send()
+                .await?;
+            let detail = ok(response, "collection")
+                .await?
+                .json::<CollectionDetail>()
+                .await?;
+            let done = detail.asset_list.is_empty()
+                || all.len() + detail.asset_list.len() >= detail.page_info.total as usize;
+            all.extend(detail.asset_list.into_iter().map(|asset| asset.id));
+            if done {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Adds an asset to an own collection (POST /api/collections/:id/assets); false when it is there already (409).
+    pub async fn add_to_collection(&self, collection_id: &str, asset_id: &str) -> Result<bool> {
+        let body = json!({ "assetId": asset_id });
+        let response = self
+            .request(
+                self.client
+                    .post(self.url(&format!("/collections/{collection_id}/assets")))
+                    .json(&body),
+            )
+            .send()
+            .await?;
+        if response.status() == StatusCode::CONFLICT {
+            return Ok(false);
+        }
+        ok(response, "add asset to collection").await?;
+        Ok(true)
     }
 
     /// The asset page data answers, its preview image answers, and its file gives the first bytes (a ranged request,
