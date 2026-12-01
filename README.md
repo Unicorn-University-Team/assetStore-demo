@@ -32,8 +32,8 @@ a stejně snadno je zase uklidí.**
 - ⭐ **37 recenzí** s hodnocením 1–5 hvězd od demo uživatelů, ukázkové assety jich mají po 4–5. `seed` je posílá
   při každém běhu, takže je dostanou i dřív nahrané assety; recenzi, která už je, community odmítne (409) a nic se
   nezdvojí.
-- 📚 **9 kolekcí** u 4 demo uživatelů („Dungeon crawler“, „Retro sound pack“…). Zatím prázdné: backend ještě neumí
-  přidat asset do kolekce.
+- 📚 **9 kolekcí** u 4 demo uživatelů („Dungeon crawler“, „Retro sound pack“…) s 31 assety; „Reference“ je schválně
+  prázdná.
 - ♻️ **Idempotentní:** opakovaný `seed` nic nezdvojí, `wipe` smaže jen demo data a nic jiného.
 - 🩺 **Každé ráno kontrola**, že web běží a ukázkové assety jdou otevřít. Když ne, přijde e-mail.
 - 🪶 **Na serveru nic neběží:** nástroj mluví jen s veřejným API webu, spouští se z GitHub Actions.
@@ -185,8 +185,8 @@ Do `src/fixtures/`:
 - kolekce do `collections.rs`.
 
 Testy hlídají pravidla catalogu a community: typ, příponu, délku názvu a popisu, velikost, hodnocení 1–5, žádná
-recenze vlastního assetu ani dvě od stejného autora. Až backend umí přidat asset do kolekce, přibude seznam assetů
-v `collections.rs`.
+recenze vlastního assetu ani dvě od stejného autora. Assety v kolekci
+v `collections.rs` musí být demo assety, každý nejvýš jednou.
 
 </details>
 

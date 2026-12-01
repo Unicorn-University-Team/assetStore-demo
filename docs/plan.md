@@ -89,9 +89,15 @@ v „My assets“ 2 stránky.
 ## Krok 8: recenze a kolekce ✅
 
 - [x] Fixtura 37 recenzí: `POST /api/assets/:assetId/reviews` při každém `seed`, 409 = už existuje.
-- [x] Fixtura 9 kolekcí: `POST /api/collections`, stejné jméno u vlastníka se přeskočí. Zatím prázdné.
+- [x] Fixtura 9 kolekcí: `POST /api/collections`, stejné jméno u vlastníka se přeskočí.
 - [x] `wipe`: SQL smaže recenze a kolekce demo uživatelů (`collection_asset` jde s nimi, ON DELETE CASCADE).
 - [x] `status`: recenze demo assetů a kolekce demo uživatelů.
+
+## Krok 9: assety v kolekcích ✅
+
+- [x] Fixtura: 31 assetů v 8 kolekcích, „Reference“ zůstává prázdná.
+- [x] `seed`: `POST /api/collections/:id/assets` při každém běhu, 409 = už v kolekci; dry run čte `GET /api/collections/:id`.
+- [x] `status`: počet assetů v kolekcích demo uživatelů.
 
 ## Později
 

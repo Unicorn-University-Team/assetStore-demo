@@ -59,6 +59,8 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
     // Reviews of demo assets by anybody: the catalog's asset list carries the count, so this costs no extra request.
     let mut reviews = 0;
     let mut collections = 0;
+    // Assets in the demo users' collections.
+    let mut collection_assets = 0;
     // Demo assets whose tags differ from the fixtures (seeded before tags, or changed on the site).
     let mut untagged = 0;
     // Demo assets without a preview image (uploaded before the catalog required one).
@@ -69,7 +71,15 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
                 let owned = account.session.assets_of(&owner.id).await?;
                 assets += owned.len();
                 reviews += owned.iter().map(|asset| asset.review_count).sum::<u64>() as usize;
-                collections += account.session.collections().await?.len();
+                let own = account.session.collections().await?;
+                collections += own.len();
+                for collection in &own {
+                    collection_assets += account
+                        .session
+                        .collection_assets(&collection.id)
+                        .await?
+                        .len();
+                }
                 for asset in &owned {
                     let fixture = ASSETS.iter().find(|fixture| {
                         fixture.owner == account.user.username && fixture.name == asset.name
@@ -115,6 +125,7 @@ pub async fn run(config: &Config, deep: bool) -> Result<Summary> {
     summary.count("📦", "Demo assety", assets);
     summary.count("⭐", "Recenze demo assetů", reviews);
     summary.count("📚", "Kolekce demo uživatelů", collections);
+    summary.count("🧷", "Assety v kolekcích", collection_assets);
     if existing == 0 {
         summary
             .notes
