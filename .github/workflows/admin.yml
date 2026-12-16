@@ -1,0 +1,75 @@
+# 🛡️ Actions → Admin → Run workflow: ban, unban and delete chosen users or assets.
+name: Admin
+run-name: 🛡️ ${{ inputs.action }} · ${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [users, ban, unban, delete-users, delete-assets, delete-assets-of]
+        default: users
+      targets:
+        description: "Jména uživatelů nebo id assetů, oddělené mezerou"
+        type: string
+        required: false
+      confirm:
+        description: "Jen pro mazání: napiš SMAZAT"
+        type: string
+        required: false
+      dry_run:
+        description: "🧪 Nanečisto"
+        type: boolean
+        default: true
+
+# Never together with seed or wipe.
+concurrency: demo-data
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  API_URL: https://3-125-15-78.sslip.io/api
+  INSTANCE_ID: i-0af9c67b1566f5c8d
+  DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+  SITE_AUTH_USER: ${{ secrets.SITE_AUTH_USER }}
+  SITE_AUTH_PASSWORD: ${{ secrets.SITE_AUTH_PASSWORD }}
+  ACTION: ${{ inputs.action }}
+  TARGETS: ${{ inputs.targets }}
+  DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 🔒 Confirmation
+        if: startsWith(inputs.action, 'delete') && !inputs.dry_run && inputs.confirm != 'SMAZAT'
+        run: |
+          echo "## 🔒 Nic se nesmazalo: do pole confirm napiš SMAZAT" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: 🔑 AWS credentials
+        if: (inputs.action == 'ban' || inputs.action == 'unban') && !inputs.dry_run
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEMO_ROLE_ARN }}
+          aws-region: eu-central-1
+      - name: 🛡️ Run
+        run: |
+          set -f -o pipefail
+          read -ra targets <<< "$TARGETS"
+          case "$ACTION" in
+            users) args=(users) ;;
+            delete-assets-of) args=(delete-assets); for t in "${targets[@]}"; do args+=(--owner="$t"); done ;;
+            *) args=("$ACTION" -- "${targets[@]}") ;;
+          esac
+          ./target/release/assetstore-demo --yes $DRY_RUN --sql-out admin.sql admin "${args[@]}" | tee out.txt
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 🗄️ SQL on the server
+        if: (inputs.action == 'ban' || inputs.action == 'unban') && !inputs.dry_run
+        run: .github/scripts/run-sql.sh admin.sql admin

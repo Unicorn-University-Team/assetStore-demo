@@ -198,3 +198,17 @@ cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 
 - **Změny:** každá změna = vlastní větev a PR (česky), commity anglicky, merguje Yura.
 - **Release:** `git tag v0.2.0 && git push --tags`.
+
+## 🛡️ Admin příkazy
+
+**Actions → Admin → Run workflow**: vyber akci a napiš jména (nebo id assetů), víc hodnot odděl mezerou.
+
+| Akce | Co udělá |
+|---|---|
+| `users` | vypíše účty (bez e-mailů) |
+| `ban` / `unban` | zablokuje / odblokuje účty |
+| `delete-users` | smaže **zablokované** účty i s obsahem |
+| `delete-assets` | smaže assety podle id |
+| `delete-assets-of` | smaže všechny assety daných uživatelů |
+
+Mazání nejde vrátit: je potřeba do **confirm** napsat `SMAZAT`; nejdřív zkus **dry_run**. Admin účty nástroj nemění.
