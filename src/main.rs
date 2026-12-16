@@ -1,6 +1,7 @@
 //! Demo data for assetStore (docs/spec.md). Talks to the site only through its public API; what the API cannot do
 //! is written to a SQL file for the server (--sql-out).
 
+mod admin;
 mod api;
 mod config;
 mod files;
@@ -46,13 +47,20 @@ enum Command {
     Status,
     /// Status, plus the showcase assets must answer on the site (detail and preview); fails when something is broken.
     Check,
+    /// Ban, unban and delete chosen users or assets.
+    #[command(subcommand)]
+    Admin(admin::AdminCommand),
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     let config = config::Config::from_env()?;
-    let changes_data = matches!(cli.command, Command::Seed | Command::Wipe);
+    let changes_data = match &cli.command {
+        Command::Seed | Command::Wipe => true,
+        Command::Admin(command) => command.changes_data(),
+        _ => false,
+    };
     if changes_data && !config.is_local() && !cli.yes && !cli.dry_run {
         bail!(
             "{} is not a local server: add --yes to change its data",
@@ -62,32 +70,21 @@ async fn main() -> Result<()> {
 
     let started = std::time::Instant::now();
     let mut sql = sql::SqlFile::default();
+    if let Command::Admin(command) = &cli.command {
+        admin::run(&config, command, cli.dry_run, &mut sql).await?;
+        return write_sql(&cli.sql_out, &sql);
+    }
     let mut summary = match cli.command {
         Command::Status => status::run(&config, false).await?,
         Command::Check => status::run(&config, true).await?,
         Command::Seed => seed::run(&config, cli.dry_run, &mut sql).await?,
         Command::Wipe => wipe::run(&config, cli.dry_run, &mut sql).await?,
+        Command::Admin(_) => unreachable!("handled above"),
     };
     summary.seconds = started.elapsed().as_secs_f32();
     summary.print();
 
-    if !sql.is_empty() {
-        match &cli.sql_out {
-            Some(path) => {
-                std::fs::write(path, sql.render())
-                    .with_context(|| format!("writing {}", path.display()))?;
-                println!(
-                    "  SQL ({} statements): {}",
-                    sql.statement_count(),
-                    path.display()
-                );
-            }
-            None => println!(
-                "  {} SQL statements not written: add --sql-out <file>",
-                sql.statement_count()
-            ),
-        }
-    }
+    write_sql(&cli.sql_out, &sql)?;
     if let Some(path) = &cli.summary {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new()
@@ -98,6 +95,28 @@ async fn main() -> Result<()> {
     }
     if !summary.problems.is_empty() {
         bail!("{} problem(s), see above", summary.problems.len());
+    }
+    Ok(())
+}
+
+fn write_sql(path: &Option<PathBuf>, sql: &sql::SqlFile) -> Result<()> {
+    if sql.is_empty() {
+        return Ok(());
+    }
+    match path {
+        Some(path) => {
+            std::fs::write(path, sql.render())
+                .with_context(|| format!("writing {}", path.display()))?;
+            println!(
+                "  SQL ({} statements): {}",
+                sql.statement_count(),
+                path.display()
+            );
+        }
+        None => println!(
+            "  {} SQL statements not written: add --sql-out <file>",
+            sql.statement_count()
+        ),
     }
     Ok(())
 }

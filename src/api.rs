@@ -96,6 +96,23 @@ struct CollectionList {
     item_list: Vec<Collection>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: String,
+    pub username: String,
+    pub role: String,
+    pub status: String,
+    pub confirmed_violations: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountList {
+    item_list: Vec<Account>,
+    page_info: PageInfo,
+}
+
 pub enum Login {
     Ok(User),
     /// No such account, or a different password.
@@ -260,6 +277,38 @@ impl<'a> Session<'a> {
         ok(response, &format!("update {}", asset.name))
             .await
             .map(|_| ())
+    }
+
+    /// Every account (GET /api/users, admin only, every page).
+    pub async fn accounts(&self) -> Result<Vec<Account>> {
+        let mut all = Vec::new();
+        for page in 0.. {
+            let query = [
+                ("pageIndex", page.to_string()),
+                ("pageSize", "100".to_string()),
+            ];
+            let response = self
+                .request(self.client.get(self.url("/users")).query(&query))
+                .send()
+                .await?;
+            let list = ok(response, "users").await?.json::<AccountList>().await?;
+            let done = list.item_list.is_empty()
+                || all.len() + list.item_list.len() >= list.page_info.total as usize;
+            all.extend(list.item_list);
+            if done {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Deletes a suspended account with its content (DELETE /api/users/:id, admin only).
+    pub async fn delete_user(&self, id: &str) -> Result<()> {
+        let response = self
+            .request(self.client.delete(self.url(&format!("/users/{id}"))))
+            .send()
+            .await?;
+        ok(response, &format!("delete user {id}")).await.map(|_| ())
     }
 
     pub async fn delete_asset(&self, id: &str) -> Result<()> {
